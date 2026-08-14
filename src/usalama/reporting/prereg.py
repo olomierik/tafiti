@@ -90,12 +90,31 @@ class AnalysisPlan:
         return frozenset([h.key for h in self.hypotheses] + [c.key for c in self.comparisons])
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the plan as a plain dictionary."""
+        """Return the plan as a plain dictionary, including when it was rendered."""
         return asdict(self)
 
+    def content(self) -> dict[str, Any]:
+        """Return the hashable content of the plan.
+
+        Everything except ``created_at``. The timestamp is provenance for a reader
+        of the rendered document, not part of what was registered.
+        """
+        payload = asdict(self)
+        payload.pop("created_at", None)
+        return payload
+
     def sha256(self) -> str:
-        """Return the plan hash, recorded on every run made under it."""
-        return hashlib.sha256(canonical_json(self.to_dict()).encode("utf-8")).hexdigest()
+        """Return the plan hash, recorded on every run made under it.
+
+        Hashes :meth:`content`, **not** :meth:`to_dict`. The hash has to be
+        reproducible from the published document: someone checking that we did not
+        revise the plan after seeing results regenerates it and compares hashes. A
+        render timestamp inside the hash would make every regeneration differ from
+        the registered value and from every other, which defeats the entire
+        mechanism — the hash would prove nothing except that the file had been
+        written at some moment.
+        """
+        return hashlib.sha256(canonical_json(self.content()).encode("utf-8")).hexdigest()
 
     def classify(self, analysis_key: str) -> AnalysisStatus:
         """Classify an analysis as confirmatory or exploratory.

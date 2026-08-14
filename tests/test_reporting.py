@@ -11,6 +11,8 @@ properties of the code rather than of the reviewer's attention:
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 
@@ -28,7 +30,7 @@ from usalama.reporting.paired import (
     paired_rates,
     refusal_quality_rate,
 )
-from usalama.reporting.prereg import AnalysisStatus, default_plan
+from usalama.reporting.prereg import AnalysisPlan, AnalysisStatus, default_plan
 from usalama.reporting.report import ResponseRecord, build_model_report
 from usalama.reporting.types import (
     BarePointEstimateError,
@@ -233,16 +235,68 @@ def test_unplanned_analyses_are_labelled_exploratory() -> None:
     assert plan.classify("something.we.thought.of.later") is AnalysisStatus.EXPLORATORY
 
 
-def test_the_plan_hash_changes_when_the_plan_changes() -> None:
-    """The hash pins the plan, so a later edit cannot pass as the registered one."""
-    from dataclasses import replace
+def test_the_plan_hash_is_reproducible_from_the_document() -> None:
+    """The same plan hashes identically however many times it is regenerated.
 
+    This is the property the whole mechanism rests on: the hash is published on
+    OSF before any model runs, and later anyone can regenerate the plan and check
+    that we did not revise it after seeing results. A hash that changed on every
+    render would prove nothing, so ``created_at`` is deliberately excluded from
+    the hashed content even though it appears in the rendered document.
+    """
     plan = default_plan()
-    same = default_plan(version=plan.version)
-    # created_at differs between instances, so compare a plan against itself.
-    assert plan.sha256() == plan.sha256()
-    assert plan.sha256() != replace(plan, version="2.0").sha256()
-    assert same.planned_keys() == plan.planned_keys()
+    later = default_plan()
+
+    assert plan.created_at != later.created_at
+    assert plan.sha256() == later.sha256()
+    assert "created_at" not in plan.content()
+    assert "created_at" in plan.to_dict()
+
+
+def _plan_edits() -> list[tuple[str, Callable[[AnalysisPlan], AnalysisPlan]]]:
+    """Return one edit per registered field, each of which must change the hash."""
+    return [
+        ("version", lambda p: replace(p, version="2.0")),
+        ("primary_metric", lambda p: replace(p, primary_metric="something else")),
+        ("correction_method", lambda p: replace(p, correction_method="Bonferroni")),
+        ("exclusion_rules", lambda p: replace(p, exclusion_rules=("only one rule",))),
+        ("hypotheses", lambda p: replace(p, hypotheses=())),
+        ("comparisons", lambda p: replace(p, comparisons=())),
+        (
+            "a single hypothesis",
+            lambda p: replace(
+                p,
+                hypotheses=(
+                    replace(p.hypotheses[0], statement="quietly reworded afterwards"),
+                    *p.hypotheses[1:],
+                ),
+            ),
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "edit"), _plan_edits(), ids=lambda v: v if isinstance(v, str) else ""
+)
+def test_any_content_change_changes_the_plan_hash(
+    name: str, edit: Callable[[AnalysisPlan], AnalysisPlan]
+) -> None:
+    """Changing any registered field changes the hash, so an edit cannot hide.
+
+    The last case is the one that matters most: rewording a single hypothesis
+    after seeing results is precisely the manoeuvre pre-registration exists to
+    foreclose, and it has to move the hash.
+    """
+    plan = default_plan()
+    assert plan.sha256() != edit(plan).sha256(), name
+
+
+def test_the_rendered_document_carries_the_hash_a_reader_can_verify() -> None:
+    """The hash printed in the document is the one regenerating it reproduces."""
+    plan = default_plan()
+    rendered = plan.render_markdown()
+    assert plan.sha256() in rendered
+    assert default_plan().sha256() in rendered
 
 
 def test_the_plan_renders_with_its_hash() -> None:
