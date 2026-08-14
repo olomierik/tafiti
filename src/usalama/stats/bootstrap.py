@@ -141,9 +141,7 @@ def bootstrap_alpha(
     point = krippendorff_alpha(data, metric=metric, value_domain=value_domain)
 
     def estimator(indices: Sequence[int]) -> float:
-        return krippendorff_alpha(
-            _subset(data, indices), metric=metric, value_domain=value_domain
-        )
+        return krippendorff_alpha(_subset(data, indices), metric=metric, value_domain=value_domain)
 
     return bootstrap_over_units(
         n_units=len(data.units),

@@ -63,9 +63,7 @@ class ExposureSession(Base):
     __table_args__ = (
         Index("ix_exposure_sessions_person_started", "person_id", "started_at"),
         CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="interval_ordered"),
-        CheckConstraint(
-            "(ended_at IS NULL) = (ended_reason IS NULL)", name="end_reason_iff_ended"
-        ),
+        CheckConstraint("(ended_at IS NULL) = (ended_reason IS NULL)", name="end_reason_iff_ended"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()

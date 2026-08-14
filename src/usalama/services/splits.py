@@ -75,9 +75,7 @@ def _block_pattern(seed: int, key: str, block_index: int) -> list[Split]:
     """
     digest = hashlib.sha256(f"{seed}:{key}:{block_index}".encode()).digest()
     rng = random.Random(int.from_bytes(digest[:8], "big"))
-    pattern = [Split.PUBLIC] * PUBLIC_PER_BLOCK + [Split.PRIVATE] * (
-        BLOCK_SIZE - PUBLIC_PER_BLOCK
-    )
+    pattern = [Split.PUBLIC] * PUBLIC_PER_BLOCK + [Split.PRIVATE] * (BLOCK_SIZE - PUBLIC_PER_BLOCK)
     rng.shuffle(pattern)
     return pattern
 

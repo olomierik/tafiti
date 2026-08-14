@@ -68,8 +68,7 @@ class PersonExposure:
         the finding, not the hours.
         """
         return any(
-            hours * 3600 > self.limits.max_daily_seconds + 1
-            for hours in self.daily_hours.values()
+            hours * 3600 > self.limits.max_daily_seconds + 1 for hours in self.daily_hours.values()
         )
 
 
@@ -114,10 +113,7 @@ def weekly_exposure_report(
         report whatever it is called.
     """
     if not requester.has_role(Role.CLINICAL_SUPERVISOR):
-        msg = (
-            "the weekly exposure report is restricted to the clinical supervisor "
-            "(protocol §C1)"
-        )
+        msg = "the weekly exposure report is restricted to the clinical supervisor (protocol §C1)"
         raise WellbeingAccessError(msg)
 
     week_start, week_end = week_bounds(week_of)
@@ -159,9 +155,7 @@ def weekly_exposure_report(
                 AnnotationAssignment.assigned_at < week_end,
             )
         ).all()
-        mix = Counter(
-            rotation_category_key(hazard, overlay) for hazard, overlay, _ in assignments
-        )
+        mix = Counter(rotation_category_key(hazard, overlay) for hazard, overlay, _ in assignments)
         severity5 = sum(1 for _, _, severity in assignments if severity == 5)
 
         stops = int(
@@ -237,9 +231,7 @@ def suspend_from_exposure(
     )
 
 
-def reinstate_to_exposure(
-    session: Session, supervisor: Person, person: Person
-) -> None:
+def reinstate_to_exposure(session: Session, supervisor: Person, person: Person) -> None:
     """Return a person to exposure work. Clinical supervisor only."""
     if not supervisor.has_role(Role.CLINICAL_SUPERVISOR):
         msg = "only the clinical supervisor may return a person to exposure work"

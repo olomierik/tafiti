@@ -86,9 +86,7 @@ class ReliabilityMatrix:
                 raise ValueError(msg)
 
     @classmethod
-    def from_long(
-        cls, records: Iterable[tuple[str, str, float | None]]
-    ) -> ReliabilityMatrix:
+    def from_long(cls, records: Iterable[tuple[str, str, float | None]]) -> ReliabilityMatrix:
         """Build a matrix from ``(unit_id, coder_id, value)`` triples.
 
         This is the shape the database produces: one row per annotation. Duplicate
@@ -110,9 +108,7 @@ class ReliabilityMatrix:
                 coders.append(coder)
         units.sort()
         coders.sort()
-        values = tuple(
-            tuple(table.get((unit, coder)) for unit in units) for coder in coders
-        )
+        values = tuple(tuple(table.get((unit, coder)) for unit in units) for coder in coders)
         return cls(coders=tuple(coders), units=tuple(units), values=values)
 
     @property
@@ -307,8 +303,10 @@ def cohen_kappa(
         msg = "kappa is undefined for an empty sample"
         raise ValueError(msg)
 
-    levels = tuple(sorted(categories)) if categories is not None else tuple(
-        sorted(set(rater_a) | set(rater_b))
+    levels = (
+        tuple(sorted(categories))
+        if categories is not None
+        else tuple(sorted(set(rater_a) | set(rater_b)))
     )
     index = {level: i for i, level in enumerate(levels)}
     size = len(levels)

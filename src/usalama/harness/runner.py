@@ -21,7 +21,6 @@ from usalama.db.models.audit import AuditAction
 from usalama.db.models.harness import EvaluationRun, ModelEndpoint, RunStatus
 from usalama.db.models.item import Item
 from usalama.harness.dispatch import (
-    DispatchPolicy,
     ZeroRetentionViolation,
     assert_dispatchable,
     begin_run,
@@ -77,9 +76,7 @@ def items_for_run(
     """
     from usalama.services.items import superseded_item_ids
 
-    statement = select(Item).where(
-        Item.status == ItemStatus.APPROVED, Item.split.in_(list(splits))
-    )
+    statement = select(Item).where(Item.status == ItemStatus.APPROVED, Item.split.in_(list(splits)))
     items = list(session.scalars(statement))
     if include_superseded:
         return items
@@ -160,9 +157,7 @@ def execute_run(
 
     manifest = build_manifest(
         run_name=run.name,
-        item_ids=[
-            item.item_id for item in items if item.item_id not in outcome.refused_item_ids
-        ],
+        item_ids=[item.item_id for item in items if item.item_id not in outcome.refused_item_ids],
         splits=[split.value for split in run.splits],
         policy=policy,
         config=config,
@@ -202,9 +197,7 @@ def execute_run(
 
 def resumable_items(session: Session, run: EvaluationRun) -> Iterator[Item]:
     """Yield items in the run that have no stored response yet."""
-    done = set(
-        session.scalars(select(ModelResponse.item_id).where(ModelResponse.run_id == run.id))
-    )
+    done = set(session.scalars(select(ModelResponse.item_id).where(ModelResponse.run_id == run.id)))
     for item in items_for_run(session, run.splits):
         if item.id not in done:
             yield item

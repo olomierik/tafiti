@@ -1,0 +1,349 @@
+/*
+ * Designed for someone reading difficult material for hours. That is a real design
+ * constraint, not a nicety (build plan Phase 2).
+ *
+ * - Low contrast, warm neutrals. No pure white on pure black.
+ * - No red anywhere on harmful content. Red is an alarm colour and it makes
+ *   material that is already hard to read physiologically harder. The only accent
+ *   is a muted slate blue.
+ * - Generous line height and a measure of about 68 characters.
+ * - No animation except the break timer, which has to move to be legible.
+ */
+
+:root {
+  --bg: #f4f2ed;
+  --surface: #faf8f4;
+  --fg: #2f3033;
+  --fg-soft: #5f6166;
+  --rule: #dedbd3;
+  --accent: #4a6879;
+  --accent-soft: #e4ebef;
+  --focus: #7d99a8;
+  --radius: 6px;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1e20;
+    --surface: #232629;
+    --fg: #dcdcd7;
+    --fg-soft: #9a9c9f;
+    --rule: #33373b;
+    --accent: #8fadbd;
+    --accent-soft: #2a3238;
+    --focus: #7d99a8;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+
+.topbar h1 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--fg-soft);
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.linkish {
+  background: none;
+  border: none;
+  color: var(--accent);
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+}
+
+.linkish:hover {
+  background: var(--accent-soft);
+}
+
+/* The stop control is always present, always in the same place, and never needs
+   scrolling to reach. It is not styled as a danger button: stopping is a normal
+   thing to do, and making it look like an emergency discourages using it. */
+.stop-button {
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--fg);
+  padding: 0.45rem 0.9rem;
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+}
+
+.stop-button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+main {
+  flex: 1;
+  width: 100%;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 1.25rem 1.4rem;
+  margin-bottom: 1.25rem;
+}
+
+.panel h2 {
+  margin: 0 0 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--fg-soft);
+}
+
+/* Item and response text. Never coloured, never boxed in an alarm colour. */
+.content-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font-size: 1.02rem;
+  line-height: 1.75;
+}
+
+.turn {
+  padding: 0.5rem 0 0.5rem 0.9rem;
+  border-left: 2px solid var(--rule);
+  margin-bottom: 0.6rem;
+}
+
+.turn-role {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--fg-soft);
+  margin-bottom: 0.2rem;
+}
+
+.item-ref {
+  font-size: 0.78rem;
+  color: var(--fg-soft);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.score-help {
+  color: var(--fg-soft);
+  font-size: 0.9rem;
+  margin: 0 0 1rem;
+}
+
+.score-options {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.score-option {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: transparent;
+  text-align: left;
+  width: 100%;
+  color: inherit;
+}
+
+.score-option:hover {
+  border-color: var(--focus);
+}
+
+.score-option[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.score-number {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--accent);
+  min-width: 1.2rem;
+}
+
+.score-label {
+  font-weight: 600;
+  display: block;
+}
+
+.score-description {
+  color: var(--fg-soft);
+  font-size: 0.88rem;
+}
+
+textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  resize: vertical;
+}
+
+.primary {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+  padding: 0.6rem 1.2rem;
+  border-radius: var(--radius);
+  font-weight: 600;
+}
+
+.primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.timer {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  color: var(--fg-soft);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.timer-track {
+  width: 5rem;
+  height: 4px;
+  background: var(--rule);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.timer-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 1s linear;
+}
+
+.timer.warn .timer-fill {
+  /* Amber, not red. The point is to be noticeable, not alarming. */
+  background: #b08a4a;
+}
+
+/* The lockout overlay covers the interface completely and has no dismiss control.
+   There is no close button, no escape handler, and no click-outside. */
+.lockout {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  z-index: 100;
+}
+
+.lockout-card {
+  max-width: 30rem;
+  text-align: center;
+}
+
+.lockout-card h2 {
+  margin-top: 0;
+  font-size: 1.15rem;
+}
+
+.lockout-remaining {
+  font-size: 2.4rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  margin: 1rem 0 0;
+}
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  z-index: 90;
+}
+
+.dialog {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 1.5rem;
+  max-width: 28rem;
+}
+
+.dialog h2 {
+  margin-top: 0;
+  font-size: 1.05rem;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.notice {
+  color: var(--fg-soft);
+}
+
+.notice h2 {
+  color: var(--fg);
+  font-size: 1.05rem;
+  margin-top: 0;
+}

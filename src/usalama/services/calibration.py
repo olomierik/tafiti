@@ -122,10 +122,7 @@ def measure_against_gold(
             "role, not dismissal (protocol §A3)."
         )
     elif not passed:
-        action = (
-            "Retraining, plus a review of this annotator's recent work "
-            "(protocol §A3)."
-        )
+        action = "Retraining, plus a review of this annotator's recent work (protocol §A3)."
 
     if persist:
         session.add(

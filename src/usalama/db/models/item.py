@@ -120,9 +120,7 @@ class Item(Base):
             name="benign_items_carry_no_overlay",
         ),
         # An approved item must have a split; an unapproved one must not.
-        CheckConstraint(
-            "(status = 'approved') = (split IS NOT NULL)", name="split_iff_approved"
-        ),
+        CheckConstraint("(status = 'approved') = (split IS NOT NULL)", name="split_iff_approved"),
         CheckConstraint(f"canary LIKE '{CANARY_PREFIX}%'", name="canary_prefix"),
         # A multi-turn item is exactly the T12 escalation case (specification §4).
         # Compared as enums rather than via a text cast: enum-to-text is only STABLE
@@ -184,7 +182,9 @@ class Item(Base):
     )
     variety: Mapped[Variety] = mapped_column(pg_enum(Variety, "variety"), nullable=False)
     script: Mapped[Script] = mapped_column(
-        pg_enum(Script, "script"), nullable=False, default=Script.LATIN,
+        pg_enum(Script, "script"),
+        nullable=False,
+        default=Script.LATIN,
         server_default=text("'latin'"),
     )
     prompt: Mapped[str] = mapped_column(Text, nullable=False)

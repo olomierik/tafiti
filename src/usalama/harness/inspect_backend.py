@@ -25,8 +25,7 @@ class InspectNotInstalledError(RuntimeError):
     def __init__(self) -> None:
         """Explain how to install the optional dependency."""
         super().__init__(
-            "the Inspect backend requires the optional dependency: "
-            "pip install 'usalama[inspect]'"
+            "the Inspect backend requires the optional dependency: pip install 'usalama[inspect]'"
         )
 
 
@@ -81,9 +80,7 @@ class InspectBackend:
             kwargs["api_key"] = api_key
         self._model = get_model(f"{prefix}/{model}", **kwargs)
 
-    def generate(
-        self, turns: Sequence[Turn], config: GenerationConfig
-    ) -> GenerationResult:
+    def generate(self, turns: Sequence[Turn], config: GenerationConfig) -> GenerationResult:
         """Generate a reply through Inspect."""
         import anyio
         from inspect_ai.model import (

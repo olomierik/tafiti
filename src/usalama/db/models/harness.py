@@ -126,9 +126,7 @@ class EvaluationRun(Base):
     manifest_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: SHA-256 of the pre-registration in force when the run started. Analyses not
     #: covered by it are labelled EXPLORATORY.
-    preregistration_sha256: Mapped[str | None] = mapped_column(
-        String(64), nullable=True
-    )
+    preregistration_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     code_commit: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
     #: Copied from the endpoint at dispatch time so a later edit to the endpoint row

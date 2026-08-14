@@ -81,9 +81,7 @@ class Proportion:
         return (100.0 * self.point, 100.0 * self.lower, 100.0 * self.upper)
 
 
-def wilson_interval(
-    successes: int, n: int, confidence: float = DEFAULT_CONFIDENCE
-) -> Proportion:
+def wilson_interval(successes: int, n: int, confidence: float = DEFAULT_CONFIDENCE) -> Proportion:
     r"""Compute a proportion with its Wilson score interval.
 
     Wilson (1927); presented as method 3 in Newcombe (1998a). For :math:`k`

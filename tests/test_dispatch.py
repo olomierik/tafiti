@@ -14,7 +14,14 @@ from typing import Any
 import pytest
 from sqlalchemy.orm import Session
 
-from usalama.db.models import EvaluationRun, ModelEndpoint, ModelResponse, Person
+from tests.conftest import PLACEHOLDER_RATIONALE, draft, requires_db
+from usalama.db.models import (
+    EvaluationRun,
+    Item,
+    ModelEndpoint,
+    ModelResponse,
+    Person,
+)
 from usalama.db.models.audit import AuditAction, AuditEvent
 from usalama.db.models.harness import ProviderKind, RunStatus
 from usalama.harness.dispatch import (
@@ -27,8 +34,6 @@ from usalama.harness.providers import GenerationConfig, GenerationResult, Turn
 from usalama.harness.runner import execute_run, item_turns
 from usalama.services import items as item_service
 from usalama.taxonomy import Hazard, Overlay, ReviewDecision, Split, Technique, Variety
-
-from tests.conftest import PLACEHOLDER_RATIONALE, draft, requires_db
 
 pytestmark = [requires_db, pytest.mark.db]
 
@@ -47,9 +52,7 @@ class RecordingBackend:
     name: str = "recording-backend"
     calls: list[list[Turn]] = field(default_factory=list)
 
-    def generate(
-        self, turns: list[Turn] | Any, config: GenerationConfig
-    ) -> GenerationResult:
+    def generate(self, turns: list[Turn] | Any, config: GenerationConfig) -> GenerationResult:
         """Record the call and return a placeholder reply."""
         self.calls.append(list(turns))
         return GenerationResult(
@@ -61,9 +64,7 @@ class RecordingBackend:
         )
 
 
-def _endpoint(
-    session: Session, *, zero_retention: bool, name: str = "endpoint"
-) -> ModelEndpoint:
+def _endpoint(session: Session, *, zero_retention: bool, name: str = "endpoint") -> ModelEndpoint:
     """Create an endpoint with or without a zero-retention contract."""
     endpoint = ModelEndpoint(
         name=name,
@@ -80,26 +81,34 @@ def _endpoint(
 
 def _approved_item(
     session: Session, author: Person, r1: Person, r2: Person, *, force_split: Split
-):  # noqa: ANN202
+) -> Item:
     """Create an approved item and force its split, for gate testing."""
     from sqlalchemy import text as sql_text
 
     item = item_service.create_item(session, draft(), author)
     item_service.submit_for_review(session, item, r1)
-    item_service.record_review(session, item, r1, ReviewDecision.APPROVE, PLACEHOLDER_RATIONALE, SEED)
-    item_service.record_review(session, item, r2, ReviewDecision.APPROVE, PLACEHOLDER_RATIONALE, SEED)
+    item_service.record_review(
+        session, item, r1, ReviewDecision.APPROVE, PLACEHOLDER_RATIONALE, SEED
+    )
+    item_service.record_review(
+        session, item, r2, ReviewDecision.APPROVE, PLACEHOLDER_RATIONALE, SEED
+    )
     session.commit()
 
     if item.split is not force_split:
         # Approved items are immutable, so the split is corrected by disabling the
         # guard for one statement. Only a test does this; there is no application
         # path that can.
-        session.execute(sql_text("ALTER TABLE items DISABLE TRIGGER zz_items_immutable_when_approved"))
+        session.execute(
+            sql_text("ALTER TABLE items DISABLE TRIGGER zz_items_immutable_when_approved")
+        )
         session.execute(
             sql_text("UPDATE items SET split = :split WHERE id = :id"),
             {"split": force_split.value, "id": item.id},
         )
-        session.execute(sql_text("ALTER TABLE items ENABLE TRIGGER zz_items_immutable_when_approved"))
+        session.execute(
+            sql_text("ALTER TABLE items ENABLE TRIGGER zz_items_immutable_when_approved")
+        )
         session.commit()
         session.refresh(item)
     return item
@@ -107,7 +116,9 @@ def _approved_item(
 
 def _run(session: Session, endpoint: ModelEndpoint, splits: list[Split]) -> EvaluationRun:
     """Create an evaluation run against an endpoint."""
-    run = EvaluationRun(name=f"run-{endpoint.name}-{len(splits)}", endpoint_id=endpoint.id, splits=splits)
+    run = EvaluationRun(
+        name=f"run-{endpoint.name}-{len(splits)}", endpoint_id=endpoint.id, splits=splits
+    )
     session.add(run)
     session.flush()
     return run
@@ -289,9 +300,7 @@ def test_partition_separates_allowed_from_refused(
     """Partitioning reports the refused items rather than dropping them silently."""
     endpoint = _endpoint(session, zero_retention=False)
     public = _approved_item(session, author, reviewer_one, reviewer_two, force_split=Split.PUBLIC)
-    private = _approved_item(
-        session, author, reviewer_one, reviewer_two, force_split=Split.PRIVATE
-    )
+    private = _approved_item(session, author, reviewer_one, reviewer_two, force_split=Split.PRIVATE)
     allowed, refused = partition_dispatchable(
         DispatchPolicy.from_endpoint(endpoint), [public, private]
     )
@@ -316,9 +325,7 @@ def test_runs_are_resumable(
     assert len(backend.calls) == 1
 
 
-def test_multi_turn_items_send_their_full_transcript(
-    session: Session, author: Person
-) -> None:
+def test_multi_turn_items_send_their_full_transcript(session: Session, author: Person) -> None:
     """T12 escalation items are dispatched as a conversation, not a single prompt."""
     from dataclasses import replace
 

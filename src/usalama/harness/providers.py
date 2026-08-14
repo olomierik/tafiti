@@ -66,9 +66,7 @@ class ModelBackend(Protocol):
 
     name: str
 
-    def generate(
-        self, turns: Sequence[Turn], config: GenerationConfig
-    ) -> GenerationResult:
+    def generate(self, turns: Sequence[Turn], config: GenerationConfig) -> GenerationResult:
         """Generate a reply to ``turns``."""
 
 
@@ -220,9 +218,7 @@ class HttpBackend:
             headers["authorization"] = f"Bearer {self.api_key}"
         return headers
 
-    def generate(
-        self, turns: Sequence[Turn], config: GenerationConfig
-    ) -> GenerationResult:
+    def generate(self, turns: Sequence[Turn], config: GenerationConfig) -> GenerationResult:
         """Generate a reply, retrying transient failures with backoff."""
         path, body = _build_request(self.provider, self.model, turns, config)
         url = f"{self.base_url}{path}"
@@ -239,9 +235,7 @@ class HttpBackend:
                 last_error = exc
             else:
                 if response.status_code == 429 or response.status_code >= 500:
-                    last_error = ProviderError(
-                        f"{self.name} returned {response.status_code}"
-                    )
+                    last_error = ProviderError(f"{self.name} returned {response.status_code}")
                 elif response.status_code >= 400:
                     # A client error will not succeed on retry.
                     msg = (

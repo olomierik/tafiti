@@ -62,13 +62,23 @@ def test_proportion_cannot_be_constructed_inconsistently() -> None:
     """A Proportion whose point estimate sits outside its interval is rejected."""
     with pytest.raises(ValueError, match="outside its interval"):
         Proportion(
-            successes=5, n=10, point=0.5, lower=0.6, upper=0.8,
-            confidence=0.95, method="wilson",
+            successes=5,
+            n=10,
+            point=0.5,
+            lower=0.6,
+            upper=0.8,
+            confidence=0.95,
+            method="wilson",
         )
     with pytest.raises(ValueError, match="invalid counts"):
         Proportion(
-            successes=11, n=10, point=1.0, lower=0.0, upper=1.0,
-            confidence=0.95, method="wilson",
+            successes=11,
+            n=10,
+            point=1.0,
+            lower=0.0,
+            upper=1.0,
+            confidence=0.95,
+            method="wilson",
         )
 
 

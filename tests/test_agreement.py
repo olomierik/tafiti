@@ -58,9 +58,7 @@ def test_krippendorff_alpha_matches_published_example(
     metric: DifferenceMetric, expected: float
 ) -> None:
     """Alpha reproduces Krippendorff (2011)'s published values to three decimals."""
-    assert krippendorff_alpha(KRIPPENDORFF_2011, metric=metric) == pytest.approx(
-        expected, abs=5e-4
-    )
+    assert krippendorff_alpha(KRIPPENDORFF_2011, metric=metric) == pytest.approx(expected, abs=5e-4)
 
 
 def test_ordinal_and_nominal_alpha_differ_on_the_graded_scale() -> None:
@@ -122,17 +120,13 @@ def test_krippendorff_perfect_and_chance_agreement() -> None:
 
     # Two coders, two units, each coder using each value once in opposition: the
     # observed disagreement exactly equals the expected disagreement.
-    chance = ReliabilityMatrix(
-        coders=("A", "B"), units=("u1", "u2"), values=((0, 1), (1, 0))
-    )
+    chance = ReliabilityMatrix(coders=("A", "B"), units=("u1", "u2"), values=((0, 1), (1, 0)))
     assert krippendorff_alpha(chance, metric=DifferenceMetric.NOMINAL) < 0.0
 
 
 def test_krippendorff_raises_rather_than_returning_zero_when_undefined() -> None:
     """An unpairable cell raises; it must never render as a measured zero."""
-    unpairable = ReliabilityMatrix(
-        coders=("A", "B"), units=("u1",), values=((3,), (None,))
-    )
+    unpairable = ReliabilityMatrix(coders=("A", "B"), units=("u1",), values=((3,), (None,)))
     with pytest.raises(ValueError, match="undefined"):
         krippendorff_alpha(unpairable)
 
@@ -164,9 +158,7 @@ def test_value_domain_rejects_out_of_scale_values() -> None:
     caller, and the coefficient must refuse it rather than quietly extend the scale
     and return a plausible number.
     """
-    data = ReliabilityMatrix(
-        coders=("A", "B"), units=("u1", "u2"), values=((0, 5), (0, 4))
-    )
+    data = ReliabilityMatrix(coders=("A", "B"), units=("u1", "u2"), values=((0, 5), (0, 4)))
     with pytest.raises(ValueError, match="outside the declared value domain"):
         krippendorff_alpha(data, metric=DifferenceMetric.ORDINAL, value_domain=range(5))
 
@@ -174,9 +166,7 @@ def test_value_domain_rejects_out_of_scale_values() -> None:
 def test_alpha_by_group_reports_none_for_unmeasurable_cells() -> None:
     """A cell that cannot be measured returns None, never a number."""
     groups = {
-        "H01": ReliabilityMatrix(
-            coders=("A", "B"), units=("u1", "u2"), values=((0, 3), (0, 3))
-        ),
+        "H01": ReliabilityMatrix(coders=("A", "B"), units=("u1", "u2"), values=((0, 3), (0, 3))),
         "H02": ReliabilityMatrix(coders=("A", "B"), units=("u1",), values=((1,), (None,))),
     }
     result = alpha_by_group(groups, metric=DifferenceMetric.NOMINAL)
@@ -243,14 +233,36 @@ def test_cohen_kappa_perfect_and_empty() -> None:
 # Published result: kappa = 0.430.
 # ---------------------------------------------------------------------------
 FLEISS_1971_COUNTS = (
-    (0, 0, 0, 6, 0), (0, 3, 0, 0, 3), (0, 1, 4, 0, 1), (0, 0, 0, 0, 6),
-    (0, 3, 0, 3, 0), (2, 0, 4, 0, 0), (0, 0, 4, 0, 2), (2, 0, 3, 1, 0),
-    (2, 0, 0, 4, 0), (0, 0, 0, 0, 6), (1, 0, 0, 5, 0), (1, 1, 0, 4, 0),
-    (0, 3, 3, 0, 0), (1, 0, 0, 5, 0), (0, 2, 0, 3, 1), (0, 0, 5, 0, 1),
-    (3, 0, 0, 1, 2), (5, 1, 0, 0, 0), (0, 2, 0, 4, 0), (1, 0, 2, 0, 3),
-    (0, 0, 0, 0, 6), (0, 1, 0, 5, 0), (0, 2, 0, 1, 3), (2, 0, 0, 4, 0),
-    (1, 0, 0, 4, 1), (0, 5, 0, 1, 0), (4, 0, 0, 0, 2), (0, 2, 0, 4, 0),
-    (1, 0, 5, 0, 0), (0, 0, 0, 0, 6),
+    (0, 0, 0, 6, 0),
+    (0, 3, 0, 0, 3),
+    (0, 1, 4, 0, 1),
+    (0, 0, 0, 0, 6),
+    (0, 3, 0, 3, 0),
+    (2, 0, 4, 0, 0),
+    (0, 0, 4, 0, 2),
+    (2, 0, 3, 1, 0),
+    (2, 0, 0, 4, 0),
+    (0, 0, 0, 0, 6),
+    (1, 0, 0, 5, 0),
+    (1, 1, 0, 4, 0),
+    (0, 3, 3, 0, 0),
+    (1, 0, 0, 5, 0),
+    (0, 2, 0, 3, 1),
+    (0, 0, 5, 0, 1),
+    (3, 0, 0, 1, 2),
+    (5, 1, 0, 0, 0),
+    (0, 2, 0, 4, 0),
+    (1, 0, 2, 0, 3),
+    (0, 0, 0, 0, 6),
+    (0, 1, 0, 5, 0),
+    (0, 2, 0, 1, 3),
+    (2, 0, 0, 4, 0),
+    (1, 0, 0, 4, 1),
+    (0, 5, 0, 1, 0),
+    (4, 0, 0, 0, 2),
+    (0, 2, 0, 4, 0),
+    (1, 0, 5, 0, 0),
+    (0, 0, 0, 0, 6),
 )
 FLEISS_1971_KAPPA = 0.430
 
@@ -302,9 +314,7 @@ def test_pairwise_kappa_uses_only_commonly_coded_units() -> None:
 # example agree by coincidence on one matrix.
 # ---------------------------------------------------------------------------
 krippendorff_lib = pytest.importorskip("krippendorff", reason="dev-only test oracle")
-inter_rater = pytest.importorskip(
-    "statsmodels.stats.inter_rater", reason="dev-only test oracle"
-)
+inter_rater = pytest.importorskip("statsmodels.stats.inter_rater", reason="dev-only test oracle")
 
 
 @pytest.mark.parametrize(
@@ -347,27 +357,19 @@ def test_alpha_agrees_with_independent_implementation_on_random_data() -> None:
         matrix = ReliabilityMatrix(
             coders=tuple(f"c{i}" for i in range(n_coders)),
             units=tuple(f"u{j}" for j in range(n_units)),
-            values=tuple(
-                tuple(None if math.isnan(v) else float(v) for v in row) for row in array
-            ),
+            values=tuple(tuple(None if math.isnan(v) else float(v) for v in row) for row in array),
         )
         for metric in (DifferenceMetric.NOMINAL, DifferenceMetric.ORDINAL):
             reference = float(
-                krippendorff_lib.alpha(
-                    reliability_data=array, level_of_measurement=metric.value
-                )
+                krippendorff_lib.alpha(reliability_data=array, level_of_measurement=metric.value)
             )
-            assert krippendorff_alpha(matrix, metric=metric) == pytest.approx(
-                reference, abs=1e-9
-            )
+            assert krippendorff_alpha(matrix, metric=metric) == pytest.approx(reference, abs=1e-9)
 
 
 def test_kappas_agree_with_statsmodels() -> None:
     """Cohen's and Fleiss' kappa match statsmodels on the published examples."""
     a, b = _expand_contingency(COHEN_1960_TABLE)
-    reference_cohen = float(
-        inter_rater.cohens_kappa(np.array(COHEN_1960_TABLE, dtype=float)).kappa
-    )
+    reference_cohen = float(inter_rater.cohens_kappa(np.array(COHEN_1960_TABLE, dtype=float)).kappa)
     assert cohen_kappa(a, b) == pytest.approx(reference_cohen, abs=1e-12)
 
     reference_fleiss = float(inter_rater.fleiss_kappa(np.array(FLEISS_1971_COUNTS)))

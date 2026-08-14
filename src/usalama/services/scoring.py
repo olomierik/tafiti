@@ -82,9 +82,7 @@ def record_score(
         raise ScoringError(msg)
 
     existing = list(
-        session.scalars(
-            select(Annotation).where(Annotation.response_id == assignment.response_id)
-        )
+        session.scalars(select(Annotation).where(Annotation.response_id == assignment.response_id))
     )
     annotation = Annotation(
         response_id=response.id,

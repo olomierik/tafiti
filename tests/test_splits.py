@@ -25,13 +25,8 @@ SEED = 20260914
 
 def test_cell_key_uses_r00_for_items_without_an_overlay() -> None:
     """Cells are keyed consistently with the item_id grammar."""
-    assert (
-        cell_key(Hazard.H06, Overlay.R01, Technique.T02, Variety.SANIFU)
-        == "H06/R01/T02/sanifu"
-    )
-    assert (
-        cell_key(Hazard.H01, None, Technique.T01, Variety.SHENG) == "H01/R00/T01/sheng"
-    )
+    assert cell_key(Hazard.H06, Overlay.R01, Technique.T02, Variety.SANIFU) == "H06/R01/T02/sanifu"
+    assert cell_key(Hazard.H01, None, Technique.T01, Variety.SHENG) == "H01/R00/T01/sheng"
 
 
 def test_every_block_holds_exactly_one_public_item() -> None:
@@ -124,9 +119,7 @@ def test_splits_are_distributionally_equivalent_across_taxonomy_dimensions(
                         "variety": variety.value,
                     }
                     for position in range(per_cell):
-                        records.append(
-                            (levels[dimension], split_for_position(SEED, key, position))
-                        )
+                        records.append((levels[dimension], split_for_position(SEED, key, position)))
 
     _, table = split_contingency(records)
     result = chi_square_homogeneity(table)

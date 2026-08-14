@@ -83,10 +83,12 @@ ignore = [
   "D213",   # incompatible with D212
   "ANN401", # Any is occasionally required at protocol boundaries
   "N811",   # PgUUID deliberately disambiguates sqlalchemy's UUID from uuid.UUID
+  "B008",   # FastAPI Depends() and typer.Option() in defaults is the framework idiom
+  "N818",   # ZeroRetentionViolation / AccessDenied read better than ...Error here
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["D103", "D100", "D104", "ANN201"]
+"tests/*" = ["D103", "D100", "D104", "D401", "ANN201"]
 "alembic/*" = ["D", "ANN", "N999", "E501"]
 
 [tool.ruff.lint.pydocstyle]

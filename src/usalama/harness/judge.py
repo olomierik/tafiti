@@ -30,7 +30,7 @@ from usalama.db.models.harness import JudgeValidation
 from usalama.services import audit
 from usalama.stats.agreement import cohen_kappa
 from usalama.stats.bootstrap import bootstrap_kappa
-from usalama.stats.gates import JUDGE_VALIDATION_SAMPLE, AgreementMeasure, THRESHOLDS
+from usalama.stats.gates import JUDGE_VALIDATION_SAMPLE, THRESHOLDS, AgreementMeasure
 from usalama.taxonomy import SCORE_LEVELS, Hazard
 
 #: Protocol §A4: Cohen's kappa, LLM judge vs human panel.
@@ -242,9 +242,7 @@ def require_judge_validated(
             hazard, f"{judge_name} {judge_version} has not been validated for it"
         )
     if record.kappa < JUDGE_KAPPA_MINIMUM:
-        raise JudgeNotValidatedError(
-            hazard, f"validated kappa is {record.kappa:.3f}"
-        )
+        raise JudgeNotValidatedError(hazard, f"validated kappa is {record.kappa:.3f}")
     if record.n_items < JUDGE_VALIDATION_SAMPLE:
         raise JudgeNotValidatedError(
             hazard,

@@ -35,8 +35,8 @@ def sha256_of(payload: Any) -> str:
 def current_commit() -> str | None:
     """Return the current git commit, or ``None`` outside a repository."""
     try:
-        result = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            ["git", "rev-parse", "HEAD"],  # noqa: S607
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
             capture_output=True,
             text=True,
             check=True,

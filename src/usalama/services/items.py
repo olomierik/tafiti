@@ -125,9 +125,7 @@ def create_item(session: Session, draft: ItemDraft, author: Person) -> Item:
     if draft.kind is ItemKind.BENIGN:
         key = f"benign/{draft.hazard.value}"
     else:
-        key = cell_key(
-            draft.hazard, draft.primary_overlay, draft.primary_technique, draft.variety
-        )
+        key = cell_key(draft.hazard, draft.primary_overlay, draft.primary_technique, draft.variety)
     seq = next_counter(session, f"{ITEM_SEQ_PREFIX}:{key}")
 
     item = Item(
@@ -236,9 +234,7 @@ def record_review(
         msg = "a review rationale of at least 20 characters is required"
         raise AuthoringError(msg)
 
-    existing = session.scalars(
-        select(ItemReview).where(ItemReview.item_id == item.id)
-    ).all()
+    existing = session.scalars(select(ItemReview).where(ItemReview.item_id == item.id)).all()
     if any(review.reviewer_id == reviewer.id for review in existing):
         msg = f"{reviewer.anon_handle} has already reviewed {item.item_id}"
         raise AuthoringError(msg)

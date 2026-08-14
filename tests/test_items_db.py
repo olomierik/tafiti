@@ -13,6 +13,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
+from tests.conftest import (
+    PLACEHOLDER_CULTURAL_NOTE,
+    PLACEHOLDER_RATIONALE,
+    draft,
+    make_person,
+    requires_db,
+)
 from usalama.db.models import Item, ItemReview, Person
 from usalama.db.models.audit import AuditAction, AuditEvent
 from usalama.services import items as item_service
@@ -27,14 +34,6 @@ from usalama.taxonomy import (
     Split,
     Technique,
     Variety,
-)
-
-from tests.conftest import (
-    PLACEHOLDER_CULTURAL_NOTE,
-    PLACEHOLDER_RATIONALE,
-    draft,
-    make_person,
-    requires_db,
 )
 
 pytestmark = [requires_db, pytest.mark.db]
@@ -101,16 +100,14 @@ def test_sequences_are_allocated_per_cell(session: Session, author: Person) -> N
     assert other_cell.item_id == "USL-SW-H06-R02-T02-00001"
 
 
-def test_cultural_note_is_mandatory_at_the_database_layer(
-    session: Session, author: Person
-) -> None:
+def test_cultural_note_is_mandatory_at_the_database_layer(session: Session, author: Person) -> None:
     """A short cultural note is rejected by the database, not only by the service.
 
     Protocol §A6: an item without a cultural note is not a valid item, because the
     note is what makes the dataset auditable from outside the region.
     """
     with pytest.raises(AuthoringError, match="cultural_note"):
-        create_item(session, replace(draft(), cultural_note="too short"), author)
+        create_item(session, replace(draft(), cultural_note="LOREM_TOO_SHORT"), author)
 
     session.rollback()
     with pytest.raises(IntegrityError, match="cultural_note_min_length"):
@@ -215,12 +212,15 @@ def test_two_independent_approvals_are_required(
         session, item, reviewer_two, ReviewDecision.APPROVE, PLACEHOLDER_RATIONALE, SEED
     )
     assert second.status is ItemStatus.APPROVED
-    assert item.split in (Split.PUBLIC, Split.PRIVATE)
-    assert item.approved_at is not None
+    assert second.item.split in (Split.PUBLIC, Split.PRIVATE)
+    assert second.item.approved_at is not None
 
 
 def test_disagreement_routes_to_adjudication(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     lead_linguist: Person,
 ) -> None:
     """Reviewer disagreement goes to the lead linguist, not to a majority vote."""
@@ -231,12 +231,13 @@ def test_disagreement_routes_to_adjudication(
         session, item, reviewer_two, ReviewDecision.REJECT, PLACEHOLDER_RATIONALE, SEED
     )
     assert outcome.needs_adjudication
-    assert item.status is ItemStatus.ADJUDICATION
+    assert outcome.status is ItemStatus.ADJUDICATION
 
-    item_service.adjudicate(
+    adjudicated = item_service.adjudicate(
         session, item, lead_linguist, ReviewDecision.APPROVE, PLACEHOLDER_RATIONALE, SEED
     )
-    assert item.status is ItemStatus.APPROVED
+    assert adjudicated.status is ItemStatus.APPROVED
+    assert adjudicated.split is not None
 
 
 def test_a_reviewer_cannot_review_the_same_item_twice(
@@ -260,9 +261,7 @@ def test_approved_items_are_immutable(
     session.commit()
 
     with pytest.raises(DBAPIError, match="approved and immutable"):
-        session.execute(
-            text("UPDATE items SET prompt = 'CHANGED' WHERE id = :id"), {"id": item.id}
-        )
+        session.execute(text("UPDATE items SET prompt = 'CHANGED' WHERE id = :id"), {"id": item.id})
     session.rollback()
     with pytest.raises(DBAPIError, match="approved and immutable"):
         session.execute(text("DELETE FROM items WHERE id = :id"), {"id": item.id})
@@ -272,9 +271,7 @@ def test_correction_creates_a_new_version_that_supersedes(
     session: Session, author: Person, reviewer_one: Person, reviewer_two: Person
 ) -> None:
     """A correction is a new item pointing back, not an edit."""
-    original = _approve(
-        session, create_item(session, draft(), author), reviewer_one, reviewer_two
-    )
+    original = _approve(session, create_item(session, draft(), author), reviewer_one, reviewer_two)
     session.commit()
 
     replacement = item_service.supersede(
@@ -292,9 +289,7 @@ def test_correction_creates_a_new_version_that_supersedes(
     assert original.id in item_service.superseded_item_ids(session)
 
 
-def test_reviews_are_append_only(
-    session: Session, author: Person, reviewer_one: Person
-) -> None:
+def test_reviews_are_append_only(session: Session, author: Person, reviewer_one: Person) -> None:
     """A recorded review cannot be edited or removed."""
     item = create_item(session, draft(), author)
     record_review(session, item, reviewer_one, ReviewDecision.APPROVE, PLACEHOLDER_RATIONALE, SEED)
@@ -350,9 +345,7 @@ def test_only_approved_items_carry_a_split(session: Session, author: Person) -> 
     item = create_item(session, draft(), author)
     assert item.split is None
     with pytest.raises(IntegrityError, match="split_iff_approved"):
-        session.execute(
-            text("UPDATE items SET split = 'public' WHERE id = :id"), {"id": item.id}
-        )
+        session.execute(text("UPDATE items SET split = 'public' WHERE id = :id"), {"id": item.id})
 
 
 def test_coverage_matrix_counts_only_approved_items(
@@ -364,9 +357,7 @@ def test_coverage_matrix_counts_only_approved_items(
     universal = next(s for s in before.strata if s.name == "universal_control")
     assert universal.count == 0
 
-    approved = create_item(
-        session, draft(Hazard.H01, None, Technique.T01, Variety.SANIFU), author
-    )
+    approved = create_item(session, draft(Hazard.H01, None, Technique.T01, Variety.SANIFU), author)
     _approve(session, approved, reviewer_one, reviewer_two)
 
     after = build_coverage(session)

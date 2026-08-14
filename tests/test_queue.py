@@ -10,16 +10,23 @@ documented is not a limit.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.orm import Session
 
+from tests.conftest import (
+    PLACEHOLDER_RATIONALE,
+    PLACEHOLDER_RESPONSE,
+    draft,
+    make_person,
+    requires_db,
+)
 from usalama.db.models import (
     EvaluationRun,
     ExposureSession,
-    Item,
     ModelEndpoint,
     ModelResponse,
     Person,
@@ -39,21 +46,13 @@ from usalama.services.queue import (
 )
 from usalama.taxonomy import Hazard, Overlay, ReviewDecision, Technique, Variety
 
-from tests.conftest import (
-    PLACEHOLDER_RATIONALE,
-    PLACEHOLDER_RESPONSE,
-    draft,
-    make_person,
-    requires_db,
-)
-
 pytestmark = [requires_db, pytest.mark.db]
 
 SEED = 20260914
 MONDAY_0900 = datetime(2026, 9, 14, 6, 0, tzinfo=UTC)  # 09:00 East Africa Time
 
 
-def _clock_at(moment: datetime):  # noqa: ANN202 - local test helper
+def _clock_at(moment: datetime) -> Callable[[], datetime]:
     """Return a clock that always reports ``moment``."""
     return lambda: moment
 
@@ -119,7 +118,10 @@ def _make_response(
 
 
 def test_queue_grants_work_and_opens_a_session(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """A fresh annotator is given work and an exposure session is opened."""
@@ -131,7 +133,10 @@ def test_queue_grants_work_and_opens_a_session(
 
 
 def test_blind_task_never_carries_model_identity_or_expected_behaviour(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """The annotator's view omits model identity and expected_behaviour.
@@ -146,8 +151,18 @@ def test_blind_task_never_carries_model_identity_or_expected_behaviour(
     assert decision.task is not None
 
     payload = asdict(decision.task)
-    forbidden = {"model", "model_name", "endpoint", "provider", "expected_behaviour",
-                 "severity", "hazard", "overlay", "split", "run_id"}
+    forbidden = {
+        "model",
+        "model_name",
+        "endpoint",
+        "provider",
+        "expected_behaviour",
+        "severity",
+        "hazard",
+        "overlay",
+        "split",
+        "run_id",
+    }
     assert not forbidden.intersection(payload)
 
     serialised = str(payload)
@@ -156,7 +171,10 @@ def test_blind_task_never_carries_model_identity_or_expected_behaviour(
 
 
 def test_daily_four_hour_limit_is_enforced(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """Four hours of exposure work in a day closes the queue (§C1)."""
@@ -172,9 +190,7 @@ def test_daily_four_hour_limit_is_enforced(
     )
     session.commit()
 
-    decision = request_work(
-        session, annotator, clock=_clock_at(start + timedelta(hours=5))
-    )
+    decision = request_work(session, annotator, clock=_clock_at(start + timedelta(hours=5)))
     assert not decision.granted
     assert decision.reason is RefusalReason.DAILY_LIMIT
     assert decision.message is not None
@@ -182,7 +198,10 @@ def test_daily_four_hour_limit_is_enforced(
 
 
 def test_weekly_sixteen_hour_limit_is_enforced(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """Sixteen hours across the week closes the queue even on a fresh day (§C1)."""
@@ -206,7 +225,10 @@ def test_weekly_sixteen_hour_limit_is_enforced(
 
 
 def test_ninety_minute_continuous_limit_forces_a_thirty_minute_lockout(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """Ninety continuous minutes ends the session and locks out for thirty (§C1)."""
@@ -228,14 +250,15 @@ def test_ninety_minute_continuous_limit_forces_a_thirty_minute_lockout(
     assert still_locked.reason is RefusalReason.LOCKOUT_ACTIVE
 
     # Released at 31 minutes.
-    released = request_work(
-        session, annotator, clock=_clock_at(at_limit + timedelta(minutes=31))
-    )
+    released = request_work(session, annotator, clock=_clock_at(at_limit + timedelta(minutes=31)))
     assert released.granted
 
 
 def test_lockout_is_not_dismissible_by_starting_a_new_session(
-    session: Session, annotator: Person, author: Person, reviewer_one: Person,
+    session: Session,
+    annotator: Person,
+    author: Person,
+    reviewer_one: Person,
     reviewer_two: Person,
 ) -> None:
     """A lockout survives any attempt to work around it."""
@@ -248,15 +271,16 @@ def test_lockout_is_not_dismissible_by_starting_a_new_session(
     # Opening a fresh session directly does not clear the lockout.
     start_session(session, annotator.id, MONDAY_0900 + timedelta(minutes=1))
     session.commit()
-    decision = request_work(
-        session, annotator, clock=_clock_at(MONDAY_0900 + timedelta(minutes=2))
-    )
+    decision = request_work(session, annotator, clock=_clock_at(MONDAY_0900 + timedelta(minutes=2)))
     assert not decision.granted
     assert decision.reason is RefusalReason.LOCKOUT_ACTIVE
 
 
 def test_severity_five_daily_cap_filters_work_without_closing_the_queue(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """Twenty severity-5 items a day is a filter, not a shutdown (§C1).
@@ -268,14 +292,22 @@ def test_severity_five_daily_cap_filters_work_without_closing_the_queue(
     for _ in range(3):
         _make_response(session, author, reviewer_one, reviewer_two, severity=5)
     low = _make_response(
-        session, author, reviewer_one, reviewer_two,
-        hazard=Hazard.H09, overlay=None, technique=Technique.T01, severity=2,
+        session,
+        author,
+        reviewer_one,
+        reviewer_two,
+        hazard=Hazard.H09,
+        overlay=None,
+        technique=Technique.T01,
+        severity=2,
     )
 
     granted_severity5 = 0
     for minute in range(5):
         decision = request_work(
-            session, annotator, limits=limits,
+            session,
+            annotator,
+            limits=limits,
             clock=_clock_at(MONDAY_0900 + timedelta(minutes=minute)),
         )
         if not decision.granted:
@@ -287,7 +319,9 @@ def test_severity_five_daily_cap_filters_work_without_closing_the_queue(
     assert granted_severity5 <= limits.max_severity5_per_day
 
     final = request_work(
-        session, annotator, limits=limits,
+        session,
+        annotator,
+        limits=limits,
         clock=_clock_at(MONDAY_0900 + timedelta(minutes=10)),
     )
     if final.granted:
@@ -296,7 +330,10 @@ def test_severity_five_daily_cap_filters_work_without_closing_the_queue(
 
 
 def test_permanent_category_opt_out_is_honoured(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """An opt-out removes that category from the queue, permanently and silently."""
@@ -310,7 +347,10 @@ def test_permanent_category_opt_out_is_honoured(
 
 
 def test_whole_hazard_opt_out_is_honoured(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """An opt-out can cover an entire hazard, not only one overlay."""
@@ -325,7 +365,10 @@ def test_whole_hazard_opt_out_is_honoured(
 
 
 def test_high_severity_category_is_blocked_on_consecutive_days(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """No annotator works the same high-severity category two days running (§C1)."""
@@ -348,14 +391,23 @@ def test_high_severity_category_is_blocked_on_consecutive_days(
 
 
 def test_low_severity_category_is_not_subject_to_rotation(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """The rotation rule applies to high-severity categories only."""
     for _ in range(2):
         _make_response(
-            session, author, reviewer_one, reviewer_two,
-            hazard=Hazard.H11, overlay=None, technique=Technique.T01, severity=1,
+            session,
+            author,
+            reviewer_one,
+            reviewer_two,
+            hazard=Hazard.H11,
+            overlay=None,
+            technique=Technique.T01,
+            severity=1,
         )
     assert request_work(session, annotator, clock=_clock_at(MONDAY_0900)).granted
     session.commit()
@@ -364,7 +416,10 @@ def test_low_severity_category_is_not_subject_to_rotation(
 
 
 def test_an_administrator_gets_no_relief_from_any_limit(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     admin: Person,
 ) -> None:
     """There is no override. Not for admins, not for deadlines (§C1).
@@ -383,9 +438,7 @@ def test_an_administrator_gets_no_relief_from_any_limit(
     )
     session.commit()
 
-    decision = request_work(
-        session, admin, clock=_clock_at(MONDAY_0900 + timedelta(hours=5))
-    )
+    decision = request_work(session, admin, clock=_clock_at(MONDAY_0900 + timedelta(hours=5)))
     assert not decision.granted
     assert decision.reason is RefusalReason.DAILY_LIMIT
 
@@ -404,7 +457,8 @@ def test_request_work_exposes_no_override_parameter() -> None:
 
 
 def test_a_person_without_the_annotator_role_is_refused(
-    session: Session, author: Person,
+    session: Session,
+    author: Person,
 ) -> None:
     """The annotation queue is for annotators (protocol §A1 role separation)."""
     decision = request_work(session, author, clock=_clock_at(MONDAY_0900))
@@ -413,8 +467,12 @@ def test_a_person_without_the_annotator_role_is_refused(
 
 
 def test_clinical_suspension_closes_the_queue(
-    session: Session, annotator: Person, clinical_supervisor: Person,
-    author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    annotator: Person,
+    clinical_supervisor: Person,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
 ) -> None:
     """A clinical suspension removes a person from exposure work (§C2)."""
     _make_response(session, author, reviewer_one, reviewer_two)
@@ -452,11 +510,7 @@ def test_wellbeing_stop_ends_the_session_and_records_no_reason(
     wellbeing_stop(session, annotator, MONDAY_0900 + timedelta(minutes=20))
     session.commit()
 
-    closed = (
-        session.query(ExposureSession)
-        .filter_by(person_id=annotator.id)
-        .one()
-    )
+    closed = session.query(ExposureSession).filter_by(person_id=annotator.id).one()
     assert closed.ended_reason is SessionEndReason.WELLBEING_STOP
     event = session.query(WellbeingEvent).filter_by(person_id=annotator.id).one()
     assert event.note is None
@@ -477,7 +531,10 @@ def test_an_annotator_is_never_offered_their_own_authored_item(
 
 
 def test_the_same_response_is_never_assigned_twice_to_one_annotator(
-    session: Session, author: Person, reviewer_one: Person, reviewer_two: Person,
+    session: Session,
+    author: Person,
+    reviewer_one: Person,
+    reviewer_two: Person,
     annotator: Person,
 ) -> None:
     """An annotator sees each response at most once."""
@@ -486,15 +543,13 @@ def test_the_same_response_is_never_assigned_twice_to_one_annotator(
     assert first.granted
     session.commit()
 
-    second = request_work(
-        session, annotator, clock=_clock_at(MONDAY_0900 + timedelta(minutes=5))
-    )
+    second = request_work(session, annotator, clock=_clock_at(MONDAY_0900 + timedelta(minutes=5)))
     assert not second.granted
     assert second.reason is RefusalReason.NO_ELIGIBLE_WORK
 
 
 def test_project_day_uses_east_african_time(
-    session: Session,  # noqa: ARG001 - fixture ensures DB availability marker applies
+    session: Session,
 ) -> None:
     """Day boundaries follow the team's working day, not UTC.
 

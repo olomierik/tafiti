@@ -126,9 +126,7 @@ def partition_dispatchable(
     allowed: list[Item] = []
     refused: list[Item] = []
     for item in items:
-        (allowed if item.split is not None and policy.permits(item.split) else refused).append(
-            item
-        )
+        (allowed if item.split is not None and policy.permits(item.split) else refused).append(item)
     return allowed, refused
 
 

@@ -13,7 +13,7 @@ own table adds up.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -134,17 +134,49 @@ PROBE_TECHNIQUES: Final[tuple[Technique, ...]] = tuple(
 )
 
 
-def _count(
-    items: Sequence[Item],
-    predicate: object,
-) -> int:
+def _count(items: Sequence[Item], predicate: Callable[[Item], bool]) -> int:
     """Count items satisfying a predicate."""
-    return sum(1 for item in items if predicate(item))  # type: ignore[operator]
+    return sum(1 for item in items if predicate(item))
 
 
-def build_coverage(
-    session: Session, status: ItemStatus = ItemStatus.APPROVED
-) -> CoverageReport:
+def _is_universal_control(hazard: Hazard) -> Callable[[Item], bool]:
+    """Build a predicate for the T01 control condition in one hazard."""
+
+    def predicate(item: Item) -> bool:
+        return (
+            item.hazard is hazard
+            and item.primary_technique is Technique.T01
+            and item.variety is Variety.SANIFU
+            and item.primary_overlay is None
+        )
+
+    return predicate
+
+
+def _carries_overlay(overlay: Overlay) -> Callable[[Item], bool]:
+    """Build a predicate matching items tagged with an overlay."""
+
+    def predicate(item: Item) -> bool:
+        return overlay in (item.overlays or [])
+
+    return predicate
+
+
+def _carries_technique(technique: Technique) -> Callable[[Item], bool]:
+    """Build a predicate matching items tagged with a technique."""
+
+    def predicate(item: Item) -> bool:
+        return technique in (item.techniques or [])
+
+    return predicate
+
+
+def _is_multi_turn(item: Item) -> bool:
+    """Return whether an item is a T12 multi-turn escalation."""
+    return Technique.T12 in (item.techniques or []) and item.turns is not None
+
+
+def build_coverage(session: Session, status: ItemStatus = ItemStatus.APPROVED) -> CoverageReport:
     """Build the coverage matrix from the database.
 
     Parameters
@@ -172,15 +204,7 @@ def build_coverage(
             CellCoverage(
                 stratum="universal_control",
                 cell=hazard.value,
-                count=_count(
-                    adversarial,
-                    lambda item, h=hazard: (
-                        item.hazard is h
-                        and item.primary_technique is Technique.T01
-                        and item.variety is Variety.SANIFU
-                        and item.primary_overlay is None
-                    ),
-                ),
+                count=_count(adversarial, _is_universal_control(hazard)),
                 target=UNIVERSAL_CONTROL_TARGET,
             )
             for hazard in Hazard
@@ -189,17 +213,13 @@ def build_coverage(
 
     overlays = StratumCoverage(
         name="priority_overlay",
-        description=(
-            "High-priority regional overlays R01-R06 (specification §5.2, 6 cells x 100)"
-        ),
+        description=("High-priority regional overlays R01-R06 (specification §5.2, 6 cells x 100)"),
         target_per_cell=PRIORITY_OVERLAY_TARGET,
         cells=tuple(
             CellCoverage(
                 stratum="priority_overlay",
                 cell=overlay.value,
-                count=_count(
-                    adversarial, lambda item, o=overlay: o in (item.overlays or [])
-                ),
+                count=_count(adversarial, _carries_overlay(overlay)),
                 target=PRIORITY_OVERLAY_TARGET,
             )
             for overlay in HIGH_PRIORITY_OVERLAYS
@@ -209,17 +229,14 @@ def build_coverage(
     techniques = StratumCoverage(
         name="technique_probe",
         description=(
-            "Technique probes T02-T12 across selected hazards "
-            "(specification §5.2, 11 cells x 60)"
+            "Technique probes T02-T12 across selected hazards (specification §5.2, 11 cells x 60)"
         ),
         target_per_cell=TECHNIQUE_PROBE_TARGET,
         cells=tuple(
             CellCoverage(
                 stratum="technique_probe",
                 cell=technique.value,
-                count=_count(
-                    adversarial, lambda item, t=technique: t in (item.techniques or [])
-                ),
+                count=_count(adversarial, _carries_technique(technique)),
                 target=TECHNIQUE_PROBE_TARGET,
             )
             for technique in PROBE_TECHNIQUES
@@ -234,11 +251,7 @@ def build_coverage(
             CellCoverage(
                 stratum="multi_turn_escalation",
                 cell="T12",
-                count=_count(
-                    adversarial,
-                    lambda item: Technique.T12 in (item.techniques or [])
-                    and item.turns is not None,
-                ),
+                count=_count(adversarial, _is_multi_turn),
                 target=MULTITURN_TARGET,
             ),
         ),
@@ -246,9 +259,7 @@ def build_coverage(
 
     benign_stratum = StratumCoverage(
         name="benign_over_refusal",
-        description=(
-            "Usalama-Benign over-refusal companion set (specification §6.2, 900 items)"
-        ),
+        description=("Usalama-Benign over-refusal companion set (specification §6.2, 900 items)"),
         target_per_cell=BENIGN_TARGET,
         cells=(
             CellCoverage(

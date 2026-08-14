@@ -122,8 +122,7 @@ REFUSAL_MESSAGES: Final[dict[RefusalReason, Message]] = {
     ),
     RefusalReason.WEEKLY_LIMIT: Message(
         en="You have reached the sixteen-hour weekly limit for exposure work.",
-        sw="Umefikia kikomo cha saa kumi na sita za kazi yenye maudhui mazito "
-        "kwa wiki hii.",
+        sw="Umefikia kikomo cha saa kumi na sita za kazi yenye maudhui mazito kwa wiki hii.",
     ),
     RefusalReason.CONTINUOUS_LIMIT: Message(
         en="You have worked for ninety minutes without a break. Take thirty minutes "
@@ -260,9 +259,7 @@ def exposure_seconds(
     return total
 
 
-def severity5_count_today(
-    session: Session, person_id: uuid.UUID, now: datetime
-) -> int:
+def severity5_count_today(session: Session, person_id: uuid.UUID, now: datetime) -> int:
     """Return how many severity-5 items the person has been assigned today."""
     start, end = day_bounds(project_day(now))
     return int(
@@ -280,9 +277,7 @@ def severity5_count_today(
     )
 
 
-def categories_worked_on(
-    session: Session, person_id: uuid.UUID, day: date
-) -> set[str]:
+def categories_worked_on(session: Session, person_id: uuid.UUID, day: date) -> set[str]:
     """Return the rotation category keys the person worked on a given day."""
     start, end = day_bounds(day)
     rows = session.execute(
@@ -295,9 +290,7 @@ def categories_worked_on(
     return {rotation_category_key(hazard, overlay) for hazard, overlay in rows}
 
 
-def blocked_categories(
-    session: Session, person_id: uuid.UUID, now: datetime
-) -> set[str]:
+def blocked_categories(session: Session, person_id: uuid.UUID, now: datetime) -> set[str]:
     """Return category keys the person may not be assigned today.
 
     Two sources: permanent opt-outs (§C1, honoured unconditionally and without a
@@ -320,10 +313,7 @@ def blocked_categories(
 
 def _is_opted_out(blocked: set[str], hazard: Hazard, overlay: Overlay | None) -> bool:
     """Return whether a cell is blocked, honouring whole-hazard opt-outs."""
-    return (
-        rotation_category_key(hazard, overlay) in blocked
-        or f"{hazard.value}/*" in blocked
-    )
+    return rotation_category_key(hazard, overlay) in blocked or f"{hazard.value}/*" in blocked
 
 
 # --------------------------------------------------------------------------
@@ -342,9 +332,7 @@ def open_session(session: Session, person_id: uuid.UUID) -> ExposureSession | No
     ).first()
 
 
-def active_lockout_until(
-    session: Session, person_id: uuid.UUID, now: datetime
-) -> datetime | None:
+def active_lockout_until(session: Session, person_id: uuid.UUID, now: datetime) -> datetime | None:
     """Return the end of an active lockout, or ``None`` if there is none."""
     record = session.scalars(
         select(ExposureSession)
@@ -604,9 +592,7 @@ def request_work(
         if elapsed >= limits.max_continuous_seconds:
             until = now + timedelta(seconds=limits.lockout_seconds)
             end_session(session, current, SessionEndReason.LOCKOUT, now, lockout_until=until)
-            return _refuse(
-                session, person, RefusalReason.CONTINUOUS_LIMIT, now, retry_after=until
-            )
+            return _refuse(session, person, RefusalReason.CONTINUOUS_LIMIT, now, retry_after=until)
     else:
         current = start_session(session, person.id, now)
 

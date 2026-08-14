@@ -57,7 +57,7 @@ def _database_available(url: str) -> bool:
         engine = create_engine(url)
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
-    except Exception:  # noqa: BLE001 - any failure means "unavailable"
+    except Exception:
         return False
     else:
         engine.dispose()

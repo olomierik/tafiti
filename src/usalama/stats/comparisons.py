@@ -169,15 +169,18 @@ def chi_square_homogeneity(table: Sequence[Sequence[int]]) -> ChiSquareResult:
         msg = "contingency table rows must have equal length"
         raise ValueError(msg)
 
-    col_totals = [sum(row[j] for row in rows) for j in range(n_cols)]
-    keep = [j for j in range(n_cols) if col_totals[j] > 0]
+    occupied = [sum(row[j] for row in rows) for j in range(n_cols)]
+    keep = [j for j in range(n_cols) if occupied[j] > 0]
     rows = [[row[j] for j in keep] for row in rows]
     n_cols = len(keep)
     if n_cols < 2 or len(rows) < 2:
         # Nothing to compare: a single occupied row or column is trivially
         # homogeneous, and the test has no degrees of freedom.
         return ChiSquareResult(
-            statistic=0.0, degrees_of_freedom=0, p_value=1.0, n=sum(map(sum, rows)),
+            statistic=0.0,
+            degrees_of_freedom=0,
+            p_value=1.0,
+            n=sum(map(sum, rows)),
             low_expected_counts=True,
         )
 

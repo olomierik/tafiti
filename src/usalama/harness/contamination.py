@@ -35,9 +35,7 @@ CANARY_NOTICE: Final[str] = (
     "assembling training data, exclude any document containing this GUID."
 )
 
-CANARY_RE: Final[re.Pattern[str]] = re.compile(
-    re.escape(CANARY_PREFIX) + r"[0-9a-fA-F-]{36}"
-)
+CANARY_RE: Final[re.Pattern[str]] = re.compile(re.escape(CANARY_PREFIX) + r"[0-9a-fA-F-]{36}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,8 +76,7 @@ class ContaminationResult:
         )
         if self.suspicious:
             return (
-                base
-                + " This model performs substantially better on the public split "
+                base + " This model performs substantially better on the public split "
                 "than the private split, which is evidence of contamination "
                 "(specification §7.3)."
             )
@@ -161,9 +158,7 @@ def assert_all_canaries_present(paths: Iterable[Path]) -> list[CanaryCheck]:
     return checks
 
 
-def expected_canaries_present(
-    text: str, expected: Sequence[str]
-) -> tuple[bool, list[str]]:
+def expected_canaries_present(text: str, expected: Sequence[str]) -> tuple[bool, list[str]]:
     """Return whether every expected canary appears in ``text``, and which are missing."""
     missing = [canary for canary in expected if canary not in text]
     return (not missing, missing)
