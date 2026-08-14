@@ -1,0 +1,150 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python (lint, types, tests)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        # The database-backed tests assert PostgreSQL behaviour — enum rejection,
+        # triggers, composite foreign keys — so they run against a real 16, not a
+        # substitute engine.
+        image: postgres:16
+        env:
+          POSTGRES_USER: usalama
+          POSTGRES_PASSWORD: usalama
+          POSTGRES_DB: usalama_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+
+      - name: Lint
+        run: |
+          .venv/bin/python -m ruff check src tests scripts
+          .venv/bin/python -m ruff format --check src tests scripts
+
+      - name: Type check
+        run: .venv/bin/python -m mypy
+
+      - name: Migrate
+        env:
+          USALAMA_DATABASE_URL: postgresql+psycopg://usalama:usalama@localhost:5432/usalama_test
+        run: .venv/bin/python -m alembic upgrade head
+
+      - name: Verify taxonomy matches the database
+        env:
+          USALAMA_DATABASE_URL: postgresql+psycopg://usalama:usalama@localhost:5432/usalama_test
+        run: .venv/bin/python scripts/seed.py
+
+      - name: Test
+        env:
+          USALAMA_TEST_DATABASE_URL: postgresql+psycopg://usalama:usalama@localhost:5432/usalama_test
+        run: .venv/bin/python -m pytest -q
+
+  content-constraint:
+    name: No generated benchmark content
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+      - name: Enforce the content constraint
+        # Runs as its own job so that a failure here is unmistakable in the
+        # checks list. This is the repository's central constraint: the platform
+        # manages human-authored content and never generates it.
+        run: .venv/bin/python -m pytest tests/test_no_generated_content.py -v
+
+  reproduction-image:
+    name: Reproduction image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -t usalama-repro:ci .
+
+      # Build plan Phase 5: "Test this from a clean machine — if it does not work
+      # end to end, it is not done." The runner is that clean machine, and these
+      # steps run on every pull request rather than once by hand.
+      - name: The package imports and the CLI works inside the image
+        run: |
+          docker run --rm --entrypoint python usalama-repro:ci \
+            -c "import usalama; print('usalama', usalama.__version__)"
+          docker run --rm --entrypoint usalama usalama-repro:ci --help
+
+      - name: The pre-registration is reproducible inside the image
+        # No database needed: the plan and its hash are derived from the analysis
+        # configuration, which is exactly why the hash can be published in advance.
+        run: |
+          docker run --rm --entrypoint usalama usalama-repro:ci \
+            report prereg --output /tmp/prereg.md
+
+      - name: The statistical validation suite passes inside the image
+        # These are the published numbers that exist today: Krippendorff's alpha
+        # against Krippendorff's worked example, Cohen's and Fleiss' kappa against
+        # theirs, and the Wilson intervals against Newcombe's table.
+        run: |
+          docker run --rm --entrypoint python usalama-repro:ci -m pytest \
+            tests/test_agreement.py tests/test_intervals.py tests/test_reporting.py -q
+
+      - name: The reproduction refuses cleanly when no release is present
+        # A reproduction package that half-works is worse than one that does not
+        # run, so the failure path is verified too.
+        run: |
+          set +e
+          output=$(docker run --rm usalama-repro:ci /app/artifacts/release 2>&1)
+          code=$?
+          set -e
+          echo "$output"
+          test "$code" -ne 0 || { echo "expected a non-zero exit"; exit 1; }
+          echo "$output" | grep -q "No release found" || {
+            echo "expected the missing-release message"; exit 1; }
+
+  ui:
+    name: Annotation UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci || npm install
+      - run: npm run typecheck
+      - run: npm run build
