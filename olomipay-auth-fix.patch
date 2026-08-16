@@ -1,0 +1,367 @@
+From c0d2e3acaa7c277bb07905c70177d4e5412c5c28 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 16 Aug 2026 12:09:16 +0000
+Subject: [PATCH] Fix: users cannot sign in or create an account
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The production web build shipped `http://localhost:3001` as its API base, so
+every browser sent sign-in and registration requests to the user's own machine,
+where nothing is listening. Both flows failed with a generic toast.
+
+NEXT_PUBLIC_* values are inlined into the client bundle at build time, and
+next.config.js fell back to localhost whenever NEXT_PUBLIC_API_URL was absent.
+The frontend had no committed .env.production and no vercel.json, so a correct
+build depended entirely on a dashboard setting. CI sets the variable explicitly,
+which kept builds green while production was broken.
+
+Reproduced against the real source: building without the variable emits
+`let a="http://localhost:3001"` into the shared client chunk (5 occurrences,
+exit 0, no warning); building with it emits the deployed API URL instead.
+
+Frontend
+- Commit frontend/.env.production pinning the deployed API URL, so a correct
+  build no longer depends on deployment-dashboard state. A platform-level
+  variable still overrides it for staging.
+- Fail the production build when NEXT_PUBLIC_API_URL is missing, or points at
+  localhost, instead of silently shipping an unreachable address.
+
+Backend
+- Validate critical environment at boot (new src/lib/env.ts). Register and login
+  are the only endpoints that call jwt.sign, so a missing JWT_SECRET breaks
+  exactly those two flows with a 500 while the rest of the API keeps answering.
+  Missing secrets now exit with a clear message rather than failing silently at
+  request time. Dev keeps working via obvious dev-only stand-ins.
+- Register the error handler after the routers. Express only routes errors to
+  handlers later in the stack than the layer that threw, so the previous
+  placement above the routers meant router errors fell through to Express's
+  built-in handler and returned an HTML page containing a stack trace — which
+  clients could not parse and which leaked source paths publicly. Errors and
+  unknown routes now return JSON.
+- Mount routes before the server starts listening. The port used to open first
+  and mount routers afterwards, behind a blocking execSync of `prisma db push`,
+  so /api/auth/* answered 404 for the whole boot window after every deploy.
+  Schema sync now uses async exec and completes before the port opens.
+- Treat a failure to mount /api/auth as fatal instead of a logged warning.
+- Require a second explicit opt-in for JIKO_DB_RESET in production. Left set in
+  a deployment it silently ran `prisma db push --force-reset` on every boot,
+  dropping every table and deleting all users.
+
+Verified: full auth surface against a real Postgres — register (household,
+supplier, rider), login, duplicate phone 409, wrong PIN 401, /me with and
+without a token, refresh rotation. Backend typecheck and all 17 tests pass;
+frontend production build emits zero localhost references.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UKS6kmqk4UwJ5HuCz7vNGs
+---
+ backend/src/index.ts     | 110 ++++++++++++++++++++++++++++++---------
+ backend/src/lib/env.ts   |  81 ++++++++++++++++++++++++++++
+ frontend/.env.production |  13 +++++
+ frontend/next.config.js  |  30 ++++++++++-
+ 4 files changed, 209 insertions(+), 25 deletions(-)
+ create mode 100644 backend/src/lib/env.ts
+ create mode 100644 frontend/.env.production
+
+diff --git a/backend/src/index.ts b/backend/src/index.ts
+index c9d2990..6e52e3f 100644
+--- a/backend/src/index.ts
++++ b/backend/src/index.ts
+@@ -6,6 +6,10 @@ import cors from 'cors';
+ import helmet from 'helmet';
+ import compression from 'compression';
+ import rateLimit from 'express-rate-limit';
++import { validateEnv } from './lib/env';
++
++// Fail fast on missing secrets rather than 500-ing on every sign-in attempt.
++validateEnv();
+ 
+ const app  = express();
+ const PORT = process.env.PORT ?? 3001;
+@@ -60,40 +64,93 @@ async function loadRoutes() {
+     ['/api/support',   () => import('./routes/support'),   'supportRouter'],
+     ['/api/admin',     () => import('./routes/admin'),     'adminRouter'],
+   ];
++
++  // /api/auth is load-bearing: without it nobody can sign in or register, so a
++  // failure to mount it is fatal rather than a logged warning.
++  const CRITICAL = new Set(['/api/auth']);
+   for (const [path, load, name] of mounts) {
+-    try { const mod = await load(); app.use(path, mod[name]); }
+-    catch (e: any) { console.error(`[route] ${path} failed:`, e.message); }
++    try {
++      const mod = await load();
++      if (typeof mod[name] !== 'function') throw new Error(`module has no export "${name}"`);
++      app.use(path, mod[name]);
++    } catch (e: any) {
++      console.error(`[route] ${path} failed:`, e.message);
++      if (CRITICAL.has(path)) {
++        console.error(`[route] ${path} is required for authentication — refusing to start.`);
++        process.exit(1);
++      }
++    }
+   }
+   console.log('[routes] loaded');
+ }
+ 
+-// ── Error handler ─────────────────────────────────────────────────────────────
+-app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+-  const status = err?.http ?? 500;
+-  if (status >= 500) console.error('[error]', err?.message);
+-  res.status(status).json({ error: status >= 500 ? 'Internal server error' : err.message });
+-});
++// ── Schema sync ───────────────────────────────────────────────────────────────
++// Runs here (not just in start.sh) because some deploy targets override the
++// container start command and skip the script. `db push` is idempotent — a
++// no-op when already in sync. Uses async exec so the event loop is never
++// blocked, and runs BEFORE the server starts listening so requests never arrive
++// against an unmigrated schema.
++async function syncSchema(): Promise<void> {
++  if (!process.env.DATABASE_URL) return;
+ 
+-const httpServer = createServer(app);
+-httpServer.listen(PORT, async () => {
+-  console.log(`JIKO CONNECT API on :${PORT}`);
++  // JIKO_DB_RESET=1 DROPS EVERY TABLE — it was a one-time tool for clearing a
++  // previous project's schema. Left set in a deployment it silently destroys
++  // all users on every single deploy, so in production it additionally requires
++  // JIKO_ALLOW_PROD_RESET=1 as a deliberate second key.
++  const wantsReset = process.env.JIKO_DB_RESET === '1';
++  const isProd     = process.env.NODE_ENV === 'production';
++  let reset = '';
+ 
+-  // Ensure the DB schema matches prisma/schema.prisma. Runs here (not just in
+-  // start.sh) because some deploy targets override the container start command
+-  // and skip the script. `db push` is idempotent — a no-op when already in sync.
+-  if (process.env.DATABASE_URL) {
+-    try {
+-      const { execSync } = await import('child_process');
+-      // JIKO_DB_RESET=1 forces a full reset — used ONCE to drop a previous
+-      // project's schema. Leave it unset afterwards so deploys never wipe data.
+-      const reset = process.env.JIKO_DB_RESET === '1' ? ' --force-reset' : '';
+-      console.log(`[schema] prisma db push${reset}…`);
+-      execSync(`npx prisma db push --accept-data-loss --skip-generate${reset}`, { stdio: 'inherit', timeout: 120_000 });
+-      console.log('[schema] in sync');
+-    } catch (e: any) { console.error('[schema] db push failed:', e?.message); }
++  if (wantsReset && isProd && process.env.JIKO_ALLOW_PROD_RESET !== '1') {
++    console.error('[schema] JIKO_DB_RESET=1 IGNORED in production — it would delete every user.');
++    console.error('[schema] Unset JIKO_DB_RESET, or set JIKO_ALLOW_PROD_RESET=1 if the wipe is intended.');
++  } else if (wantsReset) {
++    console.warn('[schema] ⚠️  FORCE RESET — dropping all tables and all data.');
++    reset = ' --force-reset';
+   }
+ 
++  try {
++    const { promisify } = await import('util');
++    const exec = promisify((await import('child_process')).exec);
++    console.log(`[schema] prisma db push${reset}…`);
++    await exec(`npx prisma db push --accept-data-loss --skip-generate${reset}`, { timeout: 120_000 });
++    console.log('[schema] in sync');
++  } catch (e: any) {
++    // Non-fatal: an already-migrated database still serves traffic fine, and
++    // failing the boot here would take the whole API down over a transient
++    // migration hiccup.
++    console.error('[schema] db push failed:', e?.message);
++  }
++}
++
++const httpServer = createServer(app);
++
++async function boot() {
++  await syncSchema();
+   await loadRoutes();
++
++  // ── 404 ─────────────────────────────────────────────────────────────────────
++  // Registered after the routers so it only catches genuinely unknown paths.
++  // Returns JSON because every client parses error bodies as JSON.
++  app.use((req, res) => {
++    res.status(404).json({ error: `Not found: ${req.method} ${req.path}` });
++  });
++
++  // ── Error handler ───────────────────────────────────────────────────────────
++  // MUST be registered after the routers: Express only routes an error to
++  // handlers that come later in the stack than the layer that threw. This used
++  // to sit above them, so router errors fell through to Express's built-in
++  // handler and came back as an HTML page containing a stack trace — which
++  // clients could not parse and which leaked source paths publicly.
++  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
++    const status = err?.http ?? err?.status ?? 500;
++    if (status >= 500) console.error('[error]', err?.stack ?? err?.message);
++    res.status(status).json({ error: status >= 500 ? 'Internal server error' : err.message });
++  });
++
++  await new Promise<void>((resolve) => httpServer.listen(PORT, resolve));
++  console.log(`JIKO CONNECT API on :${PORT}`);
++
+   try {
+     const { initSocket } = await import('./socket');
+     initSocket(httpServer);
+@@ -107,6 +164,11 @@ httpServer.listen(PORT, async () => {
+     const { startSubscriptionScheduler } = await import('./services/subscriptions');
+     startSubscriptionScheduler();
+   } catch (e: any) { console.error('[subscriptions]', e.message); }
++}
++
++boot().catch((e) => {
++  console.error('[boot] fatal:', e);
++  process.exit(1);
+ });
+ 
+ export default app;
+diff --git a/backend/src/lib/env.ts b/backend/src/lib/env.ts
+new file mode 100644
+index 0000000..eddd7fc
+--- /dev/null
++++ b/backend/src/lib/env.ts
+@@ -0,0 +1,81 @@
++/**
++ * Boot-time environment validation.
++ *
++ * The auth routes sign tokens with `process.env.JWT_SECRET!`. When that value is
++ * missing, `jwt.sign` throws "secretOrPrivateKey must have a value" — and since
++ * register and login are the only endpoints in the app that sign tokens, the
++ * result is that those two flows alone break while the rest of the API keeps
++ * answering. That failure mode is invisible in the logs and looks like an app
++ * bug rather than a config one.
++ *
++ * So: check the critical values once, at boot, and refuse to start in production
++ * without them. A container that dies with a clear message is far easier to
++ * diagnose than one that serves 500s on sign-in.
++ */
++
++/** Values the API cannot function without in production. */
++const REQUIRED_IN_PROD = [
++  ['JWT_SECRET',         'signs user access tokens (login + register)'],
++  ['JWT_REFRESH_SECRET', 'signs refresh tokens (keeps users signed in)'],
++  ['DATABASE_URL',       'Postgres connection string'],
++] as const;
++
++/**
++ * Dev-only stand-ins so `npm run dev` works on a fresh checkout. These are
++ * deliberately obvious — they are never used when NODE_ENV=production.
++ */
++const DEV_FALLBACKS: Record<string, string> = {
++  JWT_SECRET:         'dev-only-insecure-jwt-secret-do-not-use-in-production',
++  JWT_REFRESH_SECRET: 'dev-only-insecure-jwt-refresh-secret-do-not-use-in-production',
++};
++
++/** Shortest secret we accept without complaining. 32 hex chars = 16 bytes. */
++const MIN_SECRET_LENGTH = 32;
++
++export function validateEnv(): void {
++  const isProd = process.env.NODE_ENV === 'production';
++  const missing: string[] = [];
++  const weak: string[] = [];
++
++  for (const [key, purpose] of REQUIRED_IN_PROD) {
++    const value = process.env[key]?.trim();
++
++    if (!value) {
++      if (isProd) { missing.push(`${key} — ${purpose}`); continue; }
++      const fallback = DEV_FALLBACKS[key];
++      if (fallback) {
++        process.env[key] = fallback;
++        console.warn(`[env] ${key} unset — using an INSECURE dev-only value (${purpose}).`);
++      } else {
++        console.warn(`[env] ${key} unset — ${purpose}. Some features will not work.`);
++      }
++      continue;
++    }
++
++    if (key.endsWith('SECRET') && value.length < MIN_SECRET_LENGTH) {
++      weak.push(`${key} is only ${value.length} characters — use at least ${MIN_SECRET_LENGTH} (openssl rand -hex 32)`);
++    }
++  }
++
++  // A shared secret for both token types means a refresh token would verify as
++  // an access token. The `type` claim check in /refresh is the only thing
++  // standing between that and privilege confusion — don't rely on it.
++  const access = process.env.JWT_SECRET?.trim();
++  const refresh = process.env.JWT_REFRESH_SECRET?.trim();
++  if (access && refresh && access === refresh) {
++    weak.push('JWT_SECRET and JWT_REFRESH_SECRET are identical — give them different values');
++  }
++
++  for (const warning of weak) console.warn(`[env] WARNING: ${warning}`);
++
++  if (missing.length) {
++    console.error('\n' + '='.repeat(72));
++    console.error('FATAL: required environment variables are missing.');
++    console.error('The API cannot sign users in or create accounts without them.\n');
++    for (const entry of missing) console.error(`  ✗ ${entry}`);
++    console.error('\nSet them in the deployment environment and redeploy.');
++    console.error('Generate secrets with:  openssl rand -hex 32');
++    console.error('='.repeat(72) + '\n');
++    process.exit(1);
++  }
++}
+diff --git a/frontend/.env.production b/frontend/.env.production
+new file mode 100644
+index 0000000..5a1f1f6
+--- /dev/null
++++ b/frontend/.env.production
+@@ -0,0 +1,13 @@
++# ── Production build-time configuration ───────────────────────────────────────
++# NEXT_PUBLIC_* values are INLINED INTO THE CLIENT BUNDLE at build time, so they
++# must be present when `next build` runs — setting them at runtime does nothing.
++#
++# This file is committed on purpose. Before it existed, a production build with
++# no NEXT_PUBLIC_API_URL in the environment silently fell back to
++# http://localhost:3001, which shipped to every browser and broke sign-in and
++# registration for all users (nothing is listening on the user's own machine).
++# Committing it means a correct build no longer depends on a dashboard setting.
++#
++# A platform-level environment variable (e.g. set in the Vercel project) still
++# takes precedence over this file, so staging deploys can override it.
++NEXT_PUBLIC_API_URL=https://olomipay-production.up.railway.app
+diff --git a/frontend/next.config.js b/frontend/next.config.js
+index b744110..b6242df 100644
+--- a/frontend/next.config.js
++++ b/frontend/next.config.js
+@@ -1,5 +1,32 @@
+ /** @type {import('next').NextConfig} */
+ 
++// ── API base URL ──────────────────────────────────────────────────────────────
++// NEXT_PUBLIC_* is inlined into the client bundle at build time. A production
++// build that silently fell back to localhost used to ship that fallback to every
++// user's browser, breaking sign-in and registration with no build warning. Fail
++// the build instead — a loud failure here is cheap, a broken deploy is not.
++const isProd = process.env.NODE_ENV === 'production';
++const apiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
++
++if (isProd) {
++  if (!apiUrl) {
++    throw new Error(
++      'NEXT_PUBLIC_API_URL is not set for this production build.\n' +
++      'It is inlined into the client bundle at build time, so the app cannot ' +
++      'reach the API without it. Set it in the deployment environment, or rely ' +
++      'on the committed frontend/.env.production.',
++    );
++  }
++  if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(apiUrl)) {
++    throw new Error(
++      `NEXT_PUBLIC_API_URL points at localhost ("${apiUrl}") in a production build.\n` +
++      "That address resolves to each user's own device, so every API call — " +
++      'including sign-in and registration — would fail. Point it at the ' +
++      'deployed API instead.',
++    );
++  }
++}
++
+ const nextConfig = {
+   reactStrictMode: false,
+   typescript: {
+@@ -13,7 +40,8 @@ const nextConfig = {
+     forceSwcTransforms: true,
+   },
+   env: {
+-    NEXT_PUBLIC_API_URL:         process.env.NEXT_PUBLIC_API_URL         ?? 'http://localhost:3001',
++    // Dev-only fallback: in production the guard above has already failed the build.
++    NEXT_PUBLIC_API_URL:         apiUrl ?? 'http://localhost:3001',
+     NEXT_PUBLIC_STELLAR_NETWORK: process.env.NEXT_PUBLIC_STELLAR_NETWORK ?? 'testnet',
+     NEXT_PUBLIC_USDC_ISSUER:     process.env.NEXT_PUBLIC_USDC_ISSUER     ?? 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+   },
+-- 
+2.43.0
+
